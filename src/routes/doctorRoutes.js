@@ -6,7 +6,7 @@ const router = express.Router();
 
 router.get("/doctors", verifyJWT, controller.getDoctors);
 router.get("/doctor/:id", verifyJWT, controller.getDoctorById);
-router.put("/doctor/:id", verifyJWT, controller.updateDoctor);
+router.patch("/update-doctor/:doctorId", verifyJWT, controller.updateDoctor);
 router.put(
   "/add-patient/:patientId/:doctorId",
   verifyJWT,

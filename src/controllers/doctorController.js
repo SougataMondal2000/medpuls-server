@@ -33,27 +33,62 @@ exports.getDoctorById = async (req, res) => {
 
 exports.updateDoctor = async (req, res) => {
   try {
-    const { id } = req.params;
-    const { doctorName, email, phoneNo, password } = req.body;
+    const { doctorId } = req.params;
 
-    let updateData = { doctorName, email, phoneNo };
-    if (password) {
-      updateData.password = await bcrypt.hash(password, 10);
+    // Only allow these fields to be updated.
+    // Email, phoneNo and password are intentionally excluded.
+    const {
+      doctorName,
+      doctorType,
+      clinicName,
+      clinicAddress,
+      education,
+      awards,
+      certificates,
+    } = req.body;
+
+    const updateData = {};
+
+    if (doctorName !== undefined) updateData.doctorName = doctorName;
+    if (doctorType !== undefined) updateData.doctorType = doctorType;
+    if (clinicName !== undefined) updateData.clinicName = clinicName;
+    if (clinicAddress !== undefined) updateData.clinicAddress = clinicAddress;
+    if (education !== undefined) updateData.education = education;
+    if (awards !== undefined) updateData.awards = awards;
+    if (certificates !== undefined) updateData.certificates = certificates;
+
+    if (Object.keys(updateData).length === 0) {
+      return res.status(400).json({
+        message: "No valid profile fields provided for update",
+      });
     }
 
-    const updatedDoctor = await Doctor.findByIdAndUpdate(id, updateData, {
-      new: true,
-    });
+    const updatedDoctor = await Doctor.findByIdAndUpdate(
+      doctorId,
+      { $set: updateData },
+      {
+        new: true,
+        runValidators: true,
+      },
+    ).select("-password");
 
     if (!updatedDoctor) {
-      return res.status(404).json({ message: "Doctor not found" });
+      return res.status(404).json({
+        message: "Doctor not found",
+      });
     }
 
-    res
-      .status(200)
-      .json({ message: "Doctor updated successfully", updatedDoctor });
+    return res.status(200).json({
+      message: "Doctor profile updated successfully",
+      updatedDoctor,
+    });
   } catch (error) {
-    res.status(500).json({ message: "Error updating doctor", error });
+    console.error("Update doctor error:", error);
+
+    return res.status(500).json({
+      message: "Error updating doctor",
+      error: error.message,
+    });
   }
 };
 

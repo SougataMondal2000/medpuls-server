@@ -222,13 +222,75 @@ const streamPrescriptionPdf = async (prescription, res) => {
   };
 
   // --------------------------------------------------
-  // CLINIC HEADER
+  // HEADER: DOCTOR (LEFT) AND CLINIC (RIGHT)
+  // --------------------------------------------------
+
+  // --------------------------------------------------
+  // HEADER: DOCTOR (LEFT) AND CLINIC (RIGHT)
   // --------------------------------------------------
 
   drawPageTop();
 
-  let headerY = 25;
+  const headerTop = 26;
+  const headerGap = 30;
+  const columnSize = (CONTENT_WIDTH - headerGap) / 2;
+  const clinicX = PAGE_WIDTH - MARGIN - columnSize;
 
+  // Height of one block of header text, including the gap below it
+  const blockHeight = ([text, font, size]) =>
+    doc.font(font).fontSize(size).heightOfString(text, { width: columnSize }) +
+    3;
+
+  const columnHeight = (blocks) =>
+    blocks.reduce((total, block) => total + blockHeight(block), 0);
+
+  const drawColumn = (blocks, x, y, align) => {
+    blocks.forEach((block) => {
+      const [text, font, size, color] = block;
+      const height = blockHeight(block);
+      doc.fillColor(color).text(text, x, y, { width: columnSize, align });
+      y += height;
+    });
+  };
+
+  // Left column: doctor details
+  const rawName = String(clinic.doctorName || "").trim();
+  const doctorName = rawName
+    ? `Dr. ${rawName.replace(/^dr(\.\s*|\s+)/i, "")}`
+    : "-";
+
+  const education = Array.isArray(clinic.education) ? clinic.education : [];
+
+  const degrees = [
+    ...new Set(education.map((item) => item?.degree?.trim()).filter(Boolean)),
+  ];
+
+  const institutions = [
+    ...new Set(
+      education.map((item) => item?.institution?.trim()).filter(Boolean),
+    ),
+  ];
+
+  const specialty = clinic.doctorType || clinic.specialty;
+
+  // Registration number: rename to match your field
+  const regNo = clinic.registrationNo;
+
+  // Each block is [text, font, size, color]
+  const doctorBlocks = [
+    [doctorName, FONT.bold, 15, C.dark],
+    degrees.length > 0 && [degrees.join(", "), FONT.bold, 8.5, C.text],
+    specialty && [specialty, FONT.bold, 8.5, C.primary],
+    institutions.length > 0 && [
+      institutions.join("\n"),
+      FONT.regular,
+      7.5,
+      C.muted,
+    ],
+    regNo && [`Reg. No: ${regNo}`, FONT.regular, 7.5, C.muted],
+  ].filter(Boolean);
+
+  // Right column: clinic details
   // Cursive font for the clinic name (npm i @expo-google-fonts/dancing-script).
   // Falls back to the built-in Times italic if the font can't be loaded.
   let titleFont = "Times-BoldItalic";
@@ -248,74 +310,61 @@ const streamPrescriptionPdf = async (prescription, res) => {
     }
   }
 
-  // Shrink long names so they stay on one line
-  let titleSize = 26;
+  // Shrink long names; very long ones wrap at the smallest size
+  let titleSize = 22;
   doc.font(titleFont).fontSize(titleSize);
 
-  while (titleSize > 14 && doc.widthOfString(clinicTitle) > CONTENT_WIDTH) {
+  while (titleSize > 14 && doc.widthOfString(clinicTitle) > columnSize) {
     doc.fontSize(--titleSize);
   }
 
-  doc.fillColor(C.dark).text(clinicTitle, MARGIN, headerY - 6, {
-    width: CONTENT_WIDTH,
-    height: 40,
-    align: "center",
-    ellipsis: true,
-  });
+  const clinicBlocks = [
+    [clinicTitle, titleFont, titleSize, C.dark],
+    [clinicAddress, FONT.regular, 8, C.muted],
+    clinic.phoneNo && [`Phone: ${clinic.phoneNo}`, FONT.regular, 8, C.text],
+    clinic.email && [`Email: ${clinic.email}`, FONT.regular, 8, C.text],
+  ].filter(Boolean);
 
-  headerY += 29;
+  drawColumn(doctorBlocks, MARGIN, headerTop, "left");
+  drawColumn(clinicBlocks, clinicX, headerTop - 8, "right");
 
-  doc
-    .font(FONT.regular)
-    .fontSize(8)
-    .fillColor(C.muted)
-    .text(clinicAddress, MARGIN, headerY, {
-      width: CONTENT_WIDTH,
-      align: "center",
-    });
+  const headerBottom =
+    Math.max(
+      headerTop + columnHeight(doctorBlocks),
+      headerTop - 8 + columnHeight(clinicBlocks),
+    ) + 7;
 
-  headerY += 20;
+  // Double rule under the letterhead
+  line(MARGIN, headerBottom, PAGE_WIDTH - MARGIN, headerBottom, C.primary, 1.8);
+  line(
+    MARGIN,
+    headerBottom + 3.5,
+    PAGE_WIDTH - MARGIN,
+    headerBottom + 3.5,
+    C.primary,
+    0.5,
+  );
 
-  // Add "Dr." only if the saved name doesn't already start with it
-  const rawName = String(clinic.doctorName || "").trim();
-  const doctorName = rawName
-    ? `Dr. ${rawName.replace(/^dr(\.\s*|\s+)/i, "")}`
-    : "-";
+  // Date strip
+  const issuedOn = new Date(prescription?.createdAt || Date.now());
 
   doc
     .font(FONT.bold)
-    .fontSize(12)
+    .fontSize(8.5)
     .fillColor(C.text)
-    .text(doctorName, MARGIN, headerY, {
-      width: CONTENT_WIDTH,
-      align: "center",
-    });
+    .text(
+      `Date: ${issuedOn.toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        timeZone: "Asia/Kolkata",
+      })}`,
+      MARGIN,
+      headerBottom + 10,
+      { width: CONTENT_WIDTH, align: "right" },
+    );
 
-  headerY += 18;
-
-  const doctorContact = [
-    clinic.email && `Email: ${clinic.email}`,
-    clinic.phoneNo && `Phone: ${clinic.phoneNo}`,
-  ]
-    .filter(Boolean)
-    .join("   |   ");
-
-  if (doctorContact) {
-    doc
-      .font(FONT.regular)
-      .fontSize(8)
-      .fillColor(C.muted)
-      .text(doctorContact, MARGIN, headerY, {
-        width: CONTENT_WIDTH,
-        align: "center",
-      });
-
-    headerY += 17;
-  }
-
-  line(MARGIN, headerY + 3, PAGE_WIDTH - MARGIN, headerY + 3, C.primary, 1.2);
-
-  doc.y = headerY + 19;
+  doc.y = headerBottom + 28;
 
   // --------------------------------------------------
   // PATIENT INFORMATION
@@ -449,8 +498,6 @@ const streamPrescriptionPdf = async (prescription, res) => {
   // DIAGNOSIS & OBSERVATIONS
   // --------------------------------------------------
 
-  sectionHeading("Diagnosis & Observations");
-
   const descriptionText = description
     .map((item) => String(item || "").trim())
     .filter(Boolean)
@@ -458,38 +505,88 @@ const streamPrescriptionPdf = async (prescription, res) => {
 
   const diagnosisText = descriptionText || "No observations added.";
 
-  doc.font(FONT.regular).fontSize(8.5);
+  const diagnosisWidth = CONTENT_WIDTH - 24;
+  const diagnosisPadding = 10;
 
-  const diagnosisHeight = doc.heightOfString(diagnosisText, {
-    width: CONTENT_WIDTH - 24,
-    lineGap: 2,
-  });
+  // Wrap the text into lines ourselves, so we know where each page ends
+  const wrapText = (text, width) => {
+    const lines = [];
 
-  const diagnosisBoxHeight = Math.max(38, diagnosisHeight + 20);
+    text.split(/\r?\n/).forEach((paragraph) => {
+      let current = "";
 
-  ensureSpace(diagnosisBoxHeight + 10);
+      paragraph.split(/\s+/).forEach((word) => {
+        const candidate = current ? `${current} ${word}` : word;
 
-  const diagnosisY = doc.y;
+        if (doc.widthOfString(candidate) <= width) {
+          current = candidate;
+          return;
+        }
 
-  roundedBox(
-    MARGIN,
-    diagnosisY,
-    CONTENT_WIDTH,
-    diagnosisBoxHeight,
-    C.white,
-    C.border,
-  );
+        if (current) lines.push(current);
+        current = "";
 
-  doc
-    .font(FONT.regular)
-    .fontSize(8.5)
-    .fillColor(descriptionText ? C.text : C.muted)
-    .text(diagnosisText, MARGIN + 12, diagnosisY + 10, {
-      width: CONTENT_WIDTH - 24,
-      lineGap: 2,
+        // Break words that are wider than a whole line
+        for (const char of word) {
+          if (doc.widthOfString(current + char) > width) {
+            lines.push(current);
+            current = "";
+          }
+          current += char;
+        }
+      });
+
+      lines.push(current);
     });
 
-  doc.y = diagnosisY + diagnosisBoxHeight + 14;
+    return lines;
+  };
+
+  doc.font(FONT.regular).fontSize(8.5);
+  const diagnosisLines = wrapText(diagnosisText, diagnosisWidth);
+  const lineStep = doc.currentLineHeight(true) + 2;
+
+  // Keep the heading together with at least the start of the box
+  ensureSpace(22 + 38);
+  sectionHeading("Diagnosis & Observations");
+
+  let lineIndex = 0;
+
+  while (lineIndex < diagnosisLines.length) {
+    const fits = Math.floor(
+      (BOTTOM_LIMIT - doc.y - diagnosisPadding * 2) / lineStep,
+    );
+    const chunk = diagnosisLines.slice(lineIndex, lineIndex + fits);
+    const boxHeight = Math.max(
+      38,
+      chunk.length * lineStep + diagnosisPadding * 2,
+    );
+    const boxY = doc.y;
+
+    roundedBox(MARGIN, boxY, CONTENT_WIDTH, boxHeight, C.white, C.border);
+
+    doc
+      .font(FONT.regular)
+      .fontSize(8.5)
+      .fillColor(descriptionText ? C.text : C.muted);
+
+    chunk.forEach((textLine, i) => {
+      doc.text(textLine, MARGIN + 12, boxY + diagnosisPadding + i * lineStep, {
+        lineBreak: false,
+      });
+    });
+
+    lineIndex += chunk.length;
+    doc.y = boxY + boxHeight;
+
+    if (lineIndex < diagnosisLines.length) {
+      doc.addPage();
+      drawPageTop();
+      doc.y = MARGIN + 12;
+    }
+  }
+
+  doc.y += 14;
 
   // --------------------------------------------------
   // MEDICINE TABLE
@@ -617,34 +714,51 @@ const streamPrescriptionPdf = async (prescription, res) => {
   // --------------------------------------------------
 
   if (tests.length > 0) {
+    const checkboxSize = 10;
+    const checkboxX = PAGE_WIDTH - MARGIN - 12 - checkboxSize;
+    const testX = MARGIN + 12;
+    const testWidth = checkboxX - testX - 16;
+
+    const getRowHeight = (text) =>
+      Math.max(
+        checkboxSize,
+        doc
+          .font(FONT.regular)
+          .fontSize(8.5)
+          .heightOfString(text, { width: testWidth, lineGap: 2 }),
+      ) + 10;
+
+    // Keep the heading together with the first test
+    ensureSpace(35 + getRowHeight(`1.  ${safe(tests[0])}`));
     sectionHeading("Recommended Tests", "Investigations advised by the doctor");
 
     tests.forEach((test, index) => {
       const testText = `${index + 1}.  ${safe(test)}`;
+      const rowHeight = getRowHeight(testText);
 
-      doc.font(FONT.regular).fontSize(8.5);
-
-      const testHeight = doc.heightOfString(testText, {
-        width: CONTENT_WIDTH - 24,
-        lineGap: 2,
-      });
-
-      ensureSpace(testHeight + 9);
+      ensureSpace(rowHeight);
 
       const y = doc.y;
 
-      doc.circle(MARGIN + 15, y + 5, 2).fill(C.emerald);
-
+      // Test name on the left
       doc
         .font(FONT.regular)
         .fontSize(8.5)
         .fillColor(C.text)
-        .text(testText, MARGIN + 24, y, {
-          width: CONTENT_WIDTH - 30,
-          lineGap: 2,
-        });
+        .text(testText, testX, y + 5, { width: testWidth, lineGap: 2 });
 
-      doc.y = y + testHeight + 7;
+      // Empty checkbox on the right
+      doc
+        .save()
+        .roundedRect(checkboxX, y + 4, checkboxSize, checkboxSize, 2)
+        .lineWidth(0.9)
+        .strokeColor(C.primary)
+        .stroke()
+        .restore();
+
+      line(MARGIN, y + rowHeight, PAGE_WIDTH - MARGIN, y + rowHeight);
+
+      doc.y = y + rowHeight;
     });
   }
 
@@ -653,7 +767,7 @@ const streamPrescriptionPdf = async (prescription, res) => {
   // --------------------------------------------------
 
   const signatureWidth = 180;
-  const signatureHeight = 64;
+  const signatureHeight = 78; // includes room for the warning
   const signatureX = PAGE_WIDTH - MARGIN - signatureWidth;
   const signatureY = BOTTOM_LIMIT - signatureHeight;
 
@@ -706,6 +820,21 @@ const streamPrescriptionPdf = async (prescription, res) => {
         : "Digitally generated prescription",
       signatureX,
       signatureY + 54,
+      {
+        width: signatureWidth,
+        align: "center",
+      },
+    );
+
+  // Stamp notice, right below the signature text
+  doc
+    .font(FONT.bold)
+    .fontSize(8.5)
+    .fillColor(C.warning)
+    .text(
+      "Do not provide medicine without stamp.",
+      signatureX,
+      signatureY + 65,
       {
         width: signatureWidth,
         align: "center",
