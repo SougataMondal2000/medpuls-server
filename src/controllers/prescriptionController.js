@@ -1,0 +1,188 @@
+const Doctor = require("../models/doctorModel");
+const Patient = require("../models/patientModel");
+const Prescription = require("../models/prescriptionModel");
+const mongoose = require("mongoose");
+const streamPrescriptionPdf = require("../services/prescriptionPdf");
+
+exports.addPrescription = async (req, res) => {
+  const { patientId } = req.params;
+  const { doctorId } = req.params;
+  const { prescriptionId } = req.body;
+
+  try {
+    if (
+      !mongoose.Types.ObjectId.isValid(patientId) ||
+      !mongoose.Types.ObjectId.isValid(prescriptionId) ||
+      !mongoose.Types.ObjectId.isValid(doctorId)
+    ) {
+      return res.status(400).json({
+        message: "Invalid patientId or prescriptionId or doctorId!",
+      });
+    }
+
+    const updatedPatient = await Patient.findByIdAndUpdate(
+      patientId,
+      { $addToSet: { previousPrescriptions: prescriptionId } },
+      { new: true },
+    );
+
+    if (!updatedPatient) {
+      return res.status(404).json({ message: "Patient not found" });
+    }
+
+    const updatedDoctor = await Doctor.findByIdAndUpdate(
+      doctorId,
+      { $addToSet: { previousPrescriptions: prescriptionId } },
+      { new: true },
+    );
+
+    if (!updatedDoctor) {
+      return res.status(404).json({ message: "Patient not found" });
+    }
+
+    res.status(200).json({
+      message: "Prescription added successfully",
+      patient: updatedPatient,
+      doctor: updatedDoctor,
+    });
+  } catch (error) {
+    console.error("Error adding prescription:", error);
+    res.status(500).json({ message: "Server error", error: error.message });
+  }
+};
+
+exports.getPrescriptionsByDoctor = async (req, res) => {
+  try {
+    const { doctorId } = req.params;
+    const matchStage = {};
+    if (doctorId) {
+      matchStage.doctorDetails = new mongoose.Types.ObjectId(doctorId);
+    }
+
+    const pipeline = [
+      {
+        $match: matchStage,
+      },
+      {
+        $lookup: {
+          from: "doctors",
+          localField: "doctorDetails",
+          foreignField: "_id",
+          as: "doctorDetails",
+        },
+      },
+      {
+        $unwind: {
+          path: "$doctorDetails",
+          preserveNullAndEmptyArrays: true,
+        },
+      },
+    ];
+
+    const prescriptions = await Prescription.aggregate(pipeline);
+    res.status(200).json(prescriptions);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+exports.getPrescriptions = async (req, res) => {
+  try {
+    const prescriptions = await Prescription.find();
+    res.status(200).json(prescriptions);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+exports.getPrescriptionById = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const prescription = await Prescription.findById(id)
+      .populate("patientDetails")
+      .populate("doctorDetails");
+    if (!prescription) {
+      return res.status(404).json({ message: "Prescription not found" });
+    }
+    res.status(200).json(prescription);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+exports.createPrescription = async (req, res) => {
+  try {
+    const { patientDetails, doctorDetails, medicines, description, tests } =
+      req.body;
+
+    const newPrescription = new Prescription({
+      patientDetails,
+      doctorDetails,
+      medicines,
+      description,
+      tests,
+    });
+
+    await newPrescription.save();
+
+    const populatedPrescription = await Prescription.findById(
+      newPrescription._id,
+    )
+      .populate("patientDetails")
+      .populate("doctorDetails");
+
+    res.status(201).json(populatedPrescription);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+exports.updatePrescription = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const updates = req.body;
+    const updatedPrescription = await Prescription.findByIdAndUpdate(
+      id,
+      updates,
+      { new: true },
+    )
+      .populate("patientDetails")
+      .populate("doctorDetails");
+    if (!updatedPrescription) {
+      return res.status(404).json({ message: "Prescription not found" });
+    }
+    res.status(200).json(updatedPrescription);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+exports.deletePrescription = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const deletedPrescription = await Prescription.findByIdAndDelete(id);
+    if (!deletedPrescription) {
+      return res.status(404).json({ message: "Prescription not found" });
+    }
+    res.status(200).json({ message: "Prescription deleted successfully" });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+exports.downloadPrescription = async (req, res) => {
+  try {
+    const prescription = await Prescription.findById(req.params.id)
+      .populate("patientDetails")
+      .populate("doctorDetails");
+
+    if (!prescription) {
+      return res.status(404).json({ error: "Prescription not found" });
+    }
+
+    streamPrescriptionPdf(prescription, res);
+  } catch (error) {
+    console.error("Error generating prescription PDF:", error);
+    res.status(500).json({ error: "Failed to generate PDF" });
+  }
+};
