@@ -3,6 +3,7 @@ const Patient = require("../models/patientModel");
 const Prescription = require("../models/prescriptionModel");
 const mongoose = require("mongoose");
 const streamPrescriptionPdf = require("../services/prescriptionPdf");
+const { sendPrescriptionEmail } = require("../config/prescriptionMailer");
 
 exports.addPrescription = async (req, res) => {
   const { patientId } = req.params;
@@ -132,6 +133,15 @@ exports.createPrescription = async (req, res) => {
       .populate("doctorDetails");
 
     res.status(201).json(populatedPrescription);
+
+    sendPrescriptionEmail(populatedPrescription)
+      .then((result) => {
+        if (!result.sent)
+          console.warn("Prescription not emailed:", result.reason);
+      })
+      .catch((error) =>
+        console.error("Prescription email failed:", error.message),
+      );
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
