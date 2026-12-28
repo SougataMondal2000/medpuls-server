@@ -22,6 +22,7 @@ const prescriptionSchema = new mongoose.Schema({
   ],
   tests: [{ type: String, required: true }],
   description: { type: [String], default: [] },
+  createdAt: { type: Date, default: Date.now },
 });
 
 const Prescription = mongoose.model("Prescription", prescriptionSchema);

@@ -4,6 +4,7 @@ const Prescription = require("../models/prescriptionModel");
 const mongoose = require("mongoose");
 const streamPrescriptionPdf = require("../services/prescriptionPdf");
 const { sendPrescriptionEmail } = require("../config/prescriptionMailer");
+const summarizePrescriptionAI = require("../services/prescriptionSummary");
 
 exports.addPrescription = async (req, res) => {
   const { patientId } = req.params;
@@ -194,5 +195,61 @@ exports.downloadPrescription = async (req, res) => {
   } catch (error) {
     console.error("Error generating prescription PDF:", error);
     res.status(500).json({ error: "Failed to generate PDF" });
+  }
+};
+
+exports.summarizePrescription = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    // Validate prescription ID
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        error: "Invalid prescription ID",
+      });
+    }
+
+    // Fetch prescription
+    const prescription = await Prescription.findById(id).lean();
+
+    if (!prescription) {
+      return res.status(404).json({
+        error: "Prescription not found",
+      });
+    }
+
+    // Pass original field names to Gemini service
+    const prescriptionData = {
+      medicines: (prescription.medicines || []).map((medicine) => ({
+        drug: medicine.drug || "Not documented",
+        dose: medicine.dose || "Not documented",
+        frequency: medicine.frequency || "Not documented",
+        day: medicine.day || "Not documented",
+        remarks: medicine.remarks || "Not documented",
+      })),
+
+      tests: prescription.tests || [],
+
+      description: prescription.description || [],
+    };
+
+    // Generate AI summary
+    const summary = await summarizePrescriptionAI(prescriptionData);
+
+    return res.status(200).json({
+      success: true,
+      message: "Prescription summarized successfully",
+      prescriptionId: id,
+      summary,
+      disclaimer:
+        "AI-generated clinical documentation. The treating doctor must verify all information against the original prescription.",
+    });
+  } catch (error) {
+    console.error("Prescription summarization error:", error);
+
+    return res.status(500).json({
+      success: false,
+      error: "Failed to summarize prescription",
+    });
   }
 };

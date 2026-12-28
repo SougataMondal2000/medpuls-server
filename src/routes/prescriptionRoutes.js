@@ -24,5 +24,9 @@ router.get(
   verifyJWT,
   controller.downloadPrescription,
 );
-
+router.post(
+  "/prescriptions/:id/summarize",
+  verifyJWT,
+  controller.summarizePrescription,
+);
 module.exports = router;
