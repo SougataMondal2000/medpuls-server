@@ -1,12 +1,13 @@
 const Misc = require("../models/miscModel");
-const XLSX = require("xlsx");
+const { readSheet } = require("read-excel-file/node");
+const fs = require("fs/promises");
 
 exports.getMisc = async (req, res) => {
   try {
     const { type } = req.query;
     const pipeline = [];
 
-    if (type) {
+    if (typeof type === "string" && type) {
       pipeline.push({ $match: { type } });
     }
 
@@ -74,16 +75,25 @@ exports.bulkAddMisc = async (req, res) => {
 
 exports.bulkAddMiscExcel = async (req, res) => {
   try {
-    const filePath = req.file.path;
-    const workbook = XLSX.readFile(filePath);
-    const sheetName = workbook.SheetNames[0];
-    const sheet = workbook.Sheets[sheetName];
-    const data = XLSX.utils.sheet_to_json(sheet);
+    if (!req.file) {
+      return res.status(400).json({ message: "Please upload a .xlsx file" });
+    }
 
-    const misc = data
-      .map((item) => ({
-        name: item.name,
-        type: item.type,
+    let rows;
+    try {
+      rows = await readSheet(req.file.path); // first sheet only
+    } catch (error) {
+      return res.status(400).json({ message: "Could not read the .xlsx file" });
+    }
+
+    const [header = [], ...body] = rows;
+    const nameColumn = header.indexOf("name");
+    const typeColumn = header.indexOf("type");
+
+    const misc = body
+      .map((row) => ({
+        name: row[nameColumn],
+        type: row[typeColumn],
       }))
       .filter((item) => item.name);
 
@@ -97,6 +107,8 @@ exports.bulkAddMiscExcel = async (req, res) => {
     }
   } catch (error) {
     res.status(500).json({ message: error.message });
+  } finally {
+    if (req.file) await fs.unlink(req.file.path).catch(() => {});
   }
 };
 
@@ -106,7 +118,7 @@ exports.updateMisc = async (req, res) => {
     const test = await Misc.findByIdAndUpdate(
       req.params.id,
       { name, type },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     );
 
     if (!test) return res.status(404).json({ message: "Misc not found" });

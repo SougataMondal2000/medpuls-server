@@ -1,6 +1,10 @@
 const Doctor = require("../models/doctorModel");
 const mongoose = require("mongoose");
-const bcrypt = require("bcrypt");
+
+// Doctors may only change their own account
+const isSelf = (req, doctorId) => String(doctorId).toLowerCase() === req.user.id;
+const forbidden = (res) =>
+  res.status(403).json({ message: "You can only modify your own account" });
 
 exports.getDoctors = async (req, res) => {
   try {
@@ -34,6 +38,7 @@ exports.getDoctorById = async (req, res) => {
 exports.updateDoctor = async (req, res) => {
   try {
     const { doctorId } = req.params;
+    if (!isSelf(req, doctorId)) return forbidden(res);
 
     // Only allow these fields to be updated.
     // Email, phoneNo and password are intentionally excluded.
@@ -67,7 +72,7 @@ exports.updateDoctor = async (req, res) => {
       doctorId,
       { $set: updateData },
       {
-        new: true,
+        returnDocument: "after",
         runValidators: true,
       },
     ).select("-password");
@@ -95,6 +100,7 @@ exports.updateDoctor = async (req, res) => {
 exports.addPatientByParams = async (req, res) => {
   const { patientId } = req.params;
   const { doctorId } = req.params;
+  if (!isSelf(req, doctorId)) return forbidden(res);
 
   try {
     if (
@@ -109,7 +115,7 @@ exports.addPatientByParams = async (req, res) => {
     const updatedDoctor = await Doctor.findByIdAndUpdate(
       doctorId,
       { $addToSet: { patients: patientId } },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     if (!updatedDoctor) {
@@ -117,8 +123,7 @@ exports.addPatientByParams = async (req, res) => {
     }
 
     res.status(200).json({
-      message: "Prescription added successfully",
-      patient: updatedPatient,
+      message: "Patient added successfully",
       doctor: updatedDoctor,
     });
   } catch (error) {
@@ -130,6 +135,7 @@ exports.addPatientByParams = async (req, res) => {
 exports.addPatient = async (req, res) => {
   const { doctorId } = req.params;
   const { patientId } = req.body;
+  if (!isSelf(req, doctorId)) return forbidden(res);
 
   try {
     if (
@@ -142,7 +148,7 @@ exports.addPatient = async (req, res) => {
     const updatedDoctor = await Doctor.findByIdAndUpdate(
       doctorId,
       { $addToSet: { patients: patientId } },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     if (!updatedDoctor) {
@@ -162,6 +168,7 @@ exports.addPatient = async (req, res) => {
 exports.deleteDoctor = async (req, res) => {
   try {
     const { id } = req.params;
+    if (!isSelf(req, id)) return forbidden(res);
 
     const deletedDoctor = await Doctor.findByIdAndDelete(id);
 

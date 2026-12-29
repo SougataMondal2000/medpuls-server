@@ -22,10 +22,28 @@ exports.addPrescription = async (req, res) => {
       });
     }
 
+    if (doctorId.toLowerCase() !== req.user.id) {
+      return res
+        .status(403)
+        .json({ message: "You can only modify your own account" });
+    }
+
+    // The prescription must be this doctor's and written for this patient
+    const ownsPrescription = await Prescription.exists({
+      _id: prescriptionId,
+      doctorDetails: req.user.id,
+      patientDetails: patientId,
+    });
+    if (!ownsPrescription) {
+      return res
+        .status(403)
+        .json({ message: "Prescription does not match this doctor and patient" });
+    }
+
     const updatedPatient = await Patient.findByIdAndUpdate(
       patientId,
       { $addToSet: { previousPrescriptions: prescriptionId } },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     if (!updatedPatient) {
@@ -35,7 +53,7 @@ exports.addPrescription = async (req, res) => {
     const updatedDoctor = await Doctor.findByIdAndUpdate(
       doctorId,
       { $addToSet: { previousPrescriptions: prescriptionId } },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     if (!updatedDoctor) {
@@ -79,6 +97,8 @@ exports.getPrescriptionsByDoctor = async (req, res) => {
           preserveNullAndEmptyArrays: true,
         },
       },
+      // Aggregation skips the model's toJSON, so remove credentials here
+      { $project: { "doctorDetails.password": 0, "doctorDetails.googleId": 0 } },
     ];
 
     const prescriptions = await Prescription.aggregate(pipeline);
@@ -114,12 +134,11 @@ exports.getPrescriptionById = async (req, res) => {
 
 exports.createPrescription = async (req, res) => {
   try {
-    const { patientDetails, doctorDetails, medicines, description, tests } =
-      req.body;
+    const { patientDetails, medicines, description, tests } = req.body;
 
     const newPrescription = new Prescription({
       patientDetails,
-      doctorDetails,
+      doctorDetails: req.user.id, // never trust the author from the client
       medicines,
       description,
       tests,
@@ -151,15 +170,23 @@ exports.createPrescription = async (req, res) => {
 exports.updatePrescription = async (req, res) => {
   try {
     const { id } = req.params;
-    const updates = req.body;
-    const updatedPrescription = await Prescription.findByIdAndUpdate(
-      id,
-      updates,
-      { new: true },
+    const updates = {};
+    for (const field of ["patientDetails", "medicines", "tests", "description"]) {
+      if (req.body[field] !== undefined) updates[field] = req.body[field];
+    }
+    const updatedPrescription = await Prescription.findOneAndUpdate(
+      { _id: id, doctorDetails: req.user.id },
+      { $set: updates },
+      { returnDocument: "after", runValidators: true },
     )
       .populate("patientDetails")
       .populate("doctorDetails");
     if (!updatedPrescription) {
+      if (await Prescription.exists({ _id: id })) {
+        return res.status(403).json({
+          message: "Only the prescribing doctor can edit this prescription",
+        });
+      }
       return res.status(404).json({ message: "Prescription not found" });
     }
     res.status(200).json(updatedPrescription);
@@ -171,8 +198,16 @@ exports.updatePrescription = async (req, res) => {
 exports.deletePrescription = async (req, res) => {
   try {
     const { id } = req.params;
-    const deletedPrescription = await Prescription.findByIdAndDelete(id);
+    const deletedPrescription = await Prescription.findOneAndDelete({
+      _id: id,
+      doctorDetails: req.user.id,
+    });
     if (!deletedPrescription) {
+      if (await Prescription.exists({ _id: id })) {
+        return res.status(403).json({
+          message: "Only the prescribing doctor can delete this prescription",
+        });
+      }
       return res.status(404).json({ message: "Prescription not found" });
     }
     res.status(200).json({ message: "Prescription deleted successfully" });

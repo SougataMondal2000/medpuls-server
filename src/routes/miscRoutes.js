@@ -12,8 +12,8 @@ router.post("/misc", verifyJWT, controller.createMisc);
 router.post("/bulk-add-misc", verifyJWT, controller.bulkAddMisc);
 router.post(
   "/bulk-add-misc-excel",
-  uploadXLSX.single("file"),
   verifyJWT,
+  uploadXLSX.single("file"),
   controller.bulkAddMiscExcel,
 );
 router.put("/misc/:id", verifyJWT, controller.updateMisc);

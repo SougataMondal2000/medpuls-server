@@ -92,7 +92,17 @@ const doctorSchema = new mongoose.Schema(
 
     password: {
       type: String,
-      required: true,
+      // Accounts created through Google sign-in have no password
+      required: function () {
+        return !this.googleId;
+      },
+    },
+
+    // Google account identifier (the "sub" claim of the ID token)
+    googleId: {
+      type: String,
+      unique: true,
+      sparse: true,
     },
 
     // Doctor verification
@@ -181,6 +191,14 @@ const doctorSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
+    toJSON: {
+      // Never send credentials to clients, including when populated
+      transform: (doc, ret) => {
+        delete ret.password;
+        delete ret.googleId;
+        return ret;
+      },
+    },
   },
 );
 
